@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VeloPulse - GPS Bike Computer & Ride Logbook</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            emerald: '#10b981',
+                            cyan: '#06b6d4',
+                            dark: '#09090b',
+                            card: '#121216',
+                            border: '#27272a'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+    <!-- Leaflet.js CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <style>
+        /* Custom scrollbar & refined dark aesthetics */
+        body {
+            background-color: #09090b;
+            color: #f4f4f5;
+            -webkit-tap-highlight-color: transparent;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #09090b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #27272a;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3f3f46;
+        }
+        /* Leaflet dark mode tweaks */
+        .leaflet-container {
+            background: #121216;
+            font-family: 'Inter', sans-serif;
+        }
+        .leaflet-tile-pane {
+            filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+        }
+        .leaflet-control-attribution {
+            background: rgba(18, 18, 22, 0.75) !important;
+            color: #a1a1aa !important;
+            font-size: 9px !important;
+        }
+        .leaflet-control-attribution a {
+            color: #10b981 !important;
+        }
+        /* Pulsing GPS dot */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.9; }
+            100% { transform: scale(2.4); opacity: 0; }
+        }
+        .gps-pulse {
+            position: relative;
+        }
+        .gps-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 9999px;
+            background: #10b981;
+            animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        /* Custom utility for glass cards */
+        .glass-card {
+            background: rgba(18, 18, 22, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased pb-24 md:pb-8">
+
+    <!-- Toast Notification Container (Replaces alert) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+    <!-- Header / Top Nav -->
+    <header class="sticky top-0 z-40 glass-card border-b border-zinc-800/80">
+        <div class="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center text-zinc-950 shadow-lg shadow-emerald-500/20">
+                    <i class="fa-solid fa-bicycle text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-extrabold text-lg tracking-tight leading-none bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">VeloPulse</h1>
+                    <p class="text-[10px] font-medium text-emerald-400 tracking-wider uppercase">GPS Bike Computer</p>
+                </div>
+            </div>
+
+            <!-- Desktop Navigation Tabs -->
+            <nav class="hidden md:flex items-center gap-1 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+                <button onclick="switchTab('tracker')" id="nav-desk-tracker" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-emerald-500/15 text-emerald-400">
+                    <i class="fa-solid fa-gauge-high"></i> Ride
+                </button>
+                <button onclick="switchTab('history')" id="nav-desk-history" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-zinc-400 hover:text-zinc-200">
+                    <i class="fa-solid fa-clock-rotate-left"></i> History
+                </button>
+                <button onclick="switchTab('stats')" id="nav-desk-stats" class="tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-zinc-400 hover:text-zinc-200">
+                    <i class="fa-solid fa-chart-simple"></i> Stats & Goals
+                </button>
+            </nav>
+
+            <!-- Active Bike Selector Pill -->
+            <div class="flex items-center gap-2">
+                <select id="header-bike-select" onchange="updateSelectedBike(this.value)" class="bg-zinc-900 border border-zinc-800 text-xs font-medium text-zinc-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-emerald-500">
+                    <!-- Populated via JS -->
+                </select>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 pt-4">
+
+        <!-- ================= TAB 1: LIVE RIDE TRACKER ================= -->
+        <section id="tab-tracker" class="space-y-4">
+            <!-- Quick Settings Bar (Demo Mode, Voice, Hydration) -->
+            <div class="glass-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 flex-wrap">
+                    <!-- Demo Mode Toggle -->
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                        <div class="relative">
+                            <input type="checkbox" id="toggle-demo" class="sr-only peer" onchange="toggleDemoMode(this.checked)">
+                            <div class="w-10 h-5 bg-zinc-800 rounded-full peer peer-checked:bg-cyan-500 transition-colors"></div>
+                            <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-5"></div>
+                        </div>
+                        <span class="text-xs font-semibold text-zinc-300 flex items-center gap-1">
+                            <i class="fa-solid fa-flask text-cyan-400"></i> Demo Sim
+                        </span>
+                    </label>
+
+                    <div class="h-4 w-px bg-zinc-800 hidden sm:block"></div>
+
+                    <!-- Voice Feedback Toggle -->
+                    <label class="flex items-center gap-2 cursor-pointer select-none">
+                        <div class="relative">
+                            <input type="checkbox" id="toggle-voice" class="sr-only peer" checked>
+                            <div class="w-10 h-5 bg-zinc-800 rounded-full peer peer-checked:bg-emerald-500 transition-colors"></div>
+                            <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-5"></div>
+                        </div>
+                        <span class="text-xs font-semibold text-zinc-300 flex items-center gap-1">
+                            <i class="fa-solid fa-volume-high text-emerald-400"></i> Voice Coach
+                        </span>
+                    </label>
+                </div>
+
+                <!-- Hydration Reminder Selector -->
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-droplet text-cyan-400 text-xs"></i>
+                    <span class="text-xs text-zinc-400">Hydrate every:</span>
+                    <select id="hydration-interval" class="bg-zinc-900 border border-zinc-800 text-xs rounded-lg px-2 py-1 text-zinc-200 focus:outline-none focus:border-cyan-500">
+                        <option value="0">Off</option>
+                        <option value="1">1 min (Test)</option>
+                        <option value="10">10 mins</option>
+                        <option value="15" selected>15 mins</option>
+                        <option value="20">20 mins</option>
+                        <option value="30">30 mins</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Interactive Live Map -->
+            <div class="relative rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl">
+                <div id="live-map" class="w-full h-64 sm:h-80 md:h-96 z-0"></div>
+                
+                <!-- Status Badge Overlay -->
+                <div class="absolute top-3 left-3 z-[400] flex items-center gap-2 bg-zinc-950/85 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-800">
+                    <span id="gps-status-dot" class="w-2.5 h-2.5 rounded-full bg-zinc-500"></span>
+                    <span id="gps-status-text" class="text-xs font-semibold text-zinc-300">Ready</span>
+                </div>
+
+                <!-- Re-center Map Button -->
+                <button onclick="recenterLiveMap()" title="Center on location" class="absolute bottom-3 right-3 z-[400] w-10 h-10 rounded-xl bg-zinc-950/85 backdrop-blur-md border border-zinc-800 text-zinc-300 hover:text-emerald-400 flex items-center justify-center shadow-lg transition-colors">
+                    <i class="fa-solid fa-crosshairs"></i>
+                </button>
+            </div>
+
+            <!-- Primary Dashboard Telemetry -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <!-- Current Speed (Hero Card on Mobile) -->
+                <div class="col-span-2 sm:col-span-2 glass-card rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden">
+                    <div class="absolute -right-6 -top-6 w-24 h-24 bg-emerald-500/10 rounded-full blur-xl"></div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Current Speed</span>
+                        <i class="fa-solid fa-bolt text-emerald-400"></i>
+                    </div>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <span id="live-speed" class="font-mono text-5xl sm:text-6xl font-extrabold tracking-tight text-white">0.0</span>
+                        <span class="text-sm font-semibold text-emerald-400">km/h</span>
+                    </div>
+                </div>
+
+                <!-- Distance -->
+                <div class="glass-card rounded-2xl p-4 flex flex-col justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Distance</span>
+                    <div class="flex items-baseline gap-1 mt-1">
+                        <span id="live-distance" class="font-mono text-3xl sm:text-4xl font-bold text-cyan-400">0.00</span>
+                        <span class="text-xs font-semibold text-zinc-400">km</span>
+                    </div>
+                </div>
+
+                <!-- Timer -->
+                <div class="glass-card rounded-2xl p-4 flex flex-col justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Duration</span>
+                    <span id="live-time" class="font-mono text-2xl sm:text-3xl font-bold text-white mt-1">00:00:00</span>
+                </div>
+            </div>
+
+            <!-- Secondary Telemetry Grid -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3 flex flex-col">
+                    <span class="text-[11px] font-medium text-zinc-400">Avg Speed</span>
+                    <span class="font-mono text-lg font-bold text-zinc-100 mt-0.5"><span id="live-avg-speed">0.0</span> <span class="text-xs font-normal text-zinc-500">km/h</span></span>
+                </div>
+                <div class="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3 flex flex-col">
+                    <span class="text-[11px] font-medium text-zinc-400">Max Speed</span>
+                    <span class="font-mono text-lg font-bold text-zinc-100 mt-0.5"><span id="live-max-speed">0.0</span> <span class="text-xs font-normal text-zinc-500">km/h</span></span>
+                </div>
+                <div class="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3 flex flex-col">
+                    <span class="text-[11px] font-medium text-zinc-400">Elevation</span>
+                    <span class="font-mono text-lg font-bold text-zinc-100 mt-0.5"><span id="live-elevation">0</span> <span class="text-xs font-normal text-zinc-500">m</span></span>
+                </div>
+                <div class="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3 flex flex-col">
+                    <span class="text-[11px] font-medium text-zinc-400">Calories</span>
+                    <span class="font-mono text-lg font-bold text-orange-400 mt-0.5"><span id="live-calories">0</span> <span class="text-xs font-normal text-zinc-500">kcal</span></span>
+                </div>
+            </div>
+
+            <!-- Ride Control Buttons -->
+            <div class="flex items-center justify-center gap-3 pt-2">
+                <button id="btn-start" onclick="startRide()" class="flex-1 max-w-xs h-14 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-zinc-950 font-extrabold text-base tracking-wide shadow-lg shadow-emerald-500/25 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-play"></i> START RIDE
+                </button>
+
+                <button id="btn-pause" onclick="pauseRide()" class="hidden flex-1 max-w-[180px] h-14 rounded-2xl bg-amber-500 text-zinc-950 font-extrabold text-base shadow-lg shadow-amber-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-pause"></i> PAUSE
+                </button>
+
+                <button id="btn-resume" onclick="resumeRide()" class="hidden flex-1 max-w-[180px] h-14 rounded-2xl bg-emerald-500 text-zinc-950 font-extrabold text-base shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-play"></i> RESUME
+                </button>
+
+                <button id="btn-finish" onclick="openFinishRideModal()" class="hidden flex-1 max-w-[180px] h-14 rounded-2xl bg-rose-500 text-white font-extrabold text-base shadow-lg shadow-rose-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-flag-checkered"></i> FINISH
+                </button>
+            </div>
+        </section>
+
+        <!-- ================= TAB 2: HISTORY / LOGBOOK ================= -->
+        <section id="tab-history" class="hidden space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-xl font-bold text-white">Ride Logbook</h2>
+                    <p class="text-xs text-zinc-400">Your completed rides, saved locally on your device.</p>
+                </div>
+                <button onclick="openManualRideModal()" class="px-4 py-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 text-sm font-semibold transition-colors flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Log Manual Ride
+                </button>
+            </div>
+
+            <!-- Search & Filter Bar -->
+            <div class="glass-card rounded-2xl p-3 flex flex-col sm:flex-row gap-3">
+                <div class="relative flex-1">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 text-sm"></i>
+                    <input type="text" id="history-search" oninput="renderHistory()" placeholder="Search ride title or notes..." class="w-full bg-zinc-900 border border-zinc-800 rounded-xl pl-9 pr-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500">
+                </div>
+                <select id="history-filter-type" onchange="renderHistory()" class="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-emerald-500">
+                    <option value="ALL">All Bike Types</option>
+                    <option value="Road">Road Bike</option>
+                    <option value="MTB">Mountain (MTB)</option>
+                    <option value="Commuter">Commuter</option>
+                </select>
+            </div>
+
+            <!-- Ride Cards List -->
+            <div id="history-list" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <!-- Populated by JS -->
+            </div>
+        </section>
+
+        <!-- ================= TAB 3: STATS & GOALS ================= -->
+        <section id="tab-stats" class="hidden space-y-5">
+            <div>
+                <h2 class="text-xl font-bold text-white">Stats, Goals & Garage</h2>
+                <p class="text-xs text-zinc-400">Track your weekly consistency, personal records, and bike mileage.</p>
+            </div>
+
+            <!-- Weekly Goal Progress Card -->
+            <div class="glass-card rounded-2xl p-5 border border-emerald-500/20">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                        <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Weekly Distance Goal</span>
+                        <div class="flex items-baseline gap-1.5 mt-0.5">
+                            <span id="goal-current" class="font-mono text-3xl font-extrabold text-white">0.0</span>
+                            <span class="text-sm text-zinc-400">/ <span id="goal-target-display">100</span> km</span>
+                        </div>
+                    </div>
+                    <button onclick="editWeeklyGoal()" class="text-xs font-semibold text-zinc-300 hover:text-emerald-400 bg-zinc-900 border border-zinc-800 px-3 py-1.5 rounded-lg transition-colors">
+                        <i class="fa-solid fa-pen mr-1"></i> Edit Goal
+                    </button>
+                </div>
+                <div class="w-full h-3 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+                    <div id="goal-progress-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 rounded-full transition-all duration-500" style="width: 0%;"></div>
+                </div>
+                <p id="goal-status-msg" class="text-xs text-zinc-400 mt-2">Keep riding to hit your weekly target!</p>
+            </div>
+
+            <!-- Summary Totals Grid -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="glass-card rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Total Distance</span>
+                    <div class="font-mono text-2xl font-bold text-white mt-1"><span id="stat-total-dist">0</span> <span class="text-xs text-emerald-400">km</span></div>
+                </div>
+                <div class="glass-card rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Total Time</span>
+                    <div id="stat-total-time" class="font-mono text-2xl font-bold text-white mt-1">0h 0m</div>
+                </div>
+                <div class="glass-card rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Total Rides</span>
+                    <div id="stat-total-rides" class="font-mono text-2xl font-bold text-cyan-400 mt-1">0</div>
+                </div>
+                <div class="glass-card rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Calories Burned</span>
+                    <div class="font-mono text-2xl font-bold text-orange-400 mt-1"><span id="stat-total-cal">0</span></div>
+                </div>
+            </div>
+
+            <!-- Weekly Distance Bar Chart -->
+            <div class="glass-card rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-bold text-white">Last 7 Days Distance (km)</h3>
+                    <span class="text-xs text-zinc-400"><i class="fa-solid fa-chart-column text-emerald-400 mr-1"></i>Daily Activity</span>
+                </div>
+                <div class="relative h-56 w-full">
+                    <canvas id="weekly-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- Personal Records -->
+            <div class="space-y-2.5">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-trophy text-amber-400"></i> Personal Records</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center"><i class="fa-solid fa-route"></i></div>
+                        <div>
+                            <div class="text-xs text-zinc-400">Longest Ride</div>
+                            <div id="pr-longest" class="font-mono text-lg font-bold text-white">0.0 km</div>
+                        </div>
+                    </div>
+                    <div class="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center"><i class="fa-solid fa-gauge"></i></div>
+                        <div>
+                            <div class="text-xs text-zinc-400">Fastest Avg Speed</div>
+                            <div id="pr-avg-speed" class="font-mono text-lg font-bold text-white">0.0 km/h</div>
+                        </div>
+                    </div>
+                    <div class="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center"><i class="fa-solid fa-bolt"></i></div>
+                        <div>
+                            <div class="text-xs text-zinc-400">Top Max Speed</div>
+                            <div id="pr-max-speed" class="font-mono text-lg font-bold text-white">0.0 km/h</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- My Garage (Bikes) -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-white flex items-center gap-2"><i class="fa-solid fa-warehouse text-cyan-400"></i> My Bike Garage</h3>
+                    <button onclick="openAddBikeModal()" class="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-lg hover:bg-emerald-500/20 transition-colors">
+                        <i class="fa-solid fa-plus mr-1"></i> Add Bike
+                    </button>
+                </div>
+                <div id="garage-list" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Bottom Mobile Navigation Bar -->
+    <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 glass-card border-t border-zinc-800/80 px-4 py-2 flex items-center justify-around">
+        <button onclick="switchTab('tracker')" id="nav-mob-tracker" class="flex flex-col items-center gap-1 py-1 px-4 rounded-xl text-emerald-400 transition-colors">
+            <i class="fa-solid fa-gauge-high text-lg"></i>
+            <span class="text-[10px] font-bold">Ride</span>
+        </button>
+        <button onclick="switchTab('history')" id="nav-mob-history" class="flex flex-col items-center gap-1 py-1 px-4 rounded-xl text-zinc-400 transition-colors">
+            <i class="fa-solid fa-clock-rotate-left text-lg"></i>
+            <span class="text-[10px] font-bold">History</span>
+        </button>
+        <button onclick="switchTab('stats')" id="nav-mob-stats" class="flex flex-col items-center gap-1 py-1 px-4 rounded-xl text-zinc-400 transition-colors">
+            <i class="fa-solid fa-chart-simple text-lg"></i>
+            <span class="text-[10px] font-bold">Stats</span>
+        </button>
+    </nav>
+
+    <!-- ================= MODALS ================= -->
+
+    <!-- Finish Ride Modal -->
+    <div id="modal-finish" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-card border border-zinc-700 rounded-2xl w-full max-w-md p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-white">Save Completed Ride</h3>
+                <button onclick="closeModal('modal-finish')" class="text-zinc-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-semibold text-zinc-400">Ride Title</label>
+                    <input type="text" id="finish-title" value="Morning Ride" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-zinc-400">Notes</label>
+                    <textarea id="finish-notes" rows="2" placeholder="How did it feel? Weather, wind, route..." class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"></textarea>
+                </div>
+            </div>
+            <div class="flex gap-2 pt-2">
+                <button onclick="discardCurrentRide()" class="px-4 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-rose-400 hover:bg-rose-500/10 text-sm font-semibold">Discard</button>
+                <button onclick="saveCurrentRide()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-zinc-950 font-bold text-sm">Save Ride</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manual Ride Entry Modal -->
+    <div id="modal-manual" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-card border border-zinc-700 rounded-2xl w-full max-w-md p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-white">Log Manual Ride</h3>
+                <button onclick="closeModal('modal-manual')" class="text-zinc-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div class="col-span-2">
+                    <label class="text-xs font-semibold text-zinc-400">Title</label>
+                    <input type="text" id="man-title" placeholder="Evening Spin" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-zinc-400">Distance (km)</label>
+                    <input type="number" step="0.1" id="man-dist" placeholder="15.5" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-zinc-400">Duration (mins)</label>
+                    <input type="number" id="man-dur" placeholder="45" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="col-span-2">
+                    <label class="text-xs font-semibold text-zinc-400">Bike</label>
+                    <select id="man-bike" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"></select>
+                </div>
+                <div class="col-span-2">
+                    <label class="text-xs font-semibold text-zinc-400">Notes</label>
+                    <textarea id="man-notes" rows="2" placeholder="Optional ride notes..." class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"></textarea>
+                </div>
+            </div>
+            <button onclick="saveManualRide()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-zinc-950 font-bold text-sm">Add to Logbook</button>
+        </div>
+    </div>
+
+    <!-- Add Bike Modal -->
+    <div id="modal-bike" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-card border border-zinc-700 rounded-2xl w-full max-w-sm p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-white">Add Bicycle</h3>
+                <button onclick="closeModal('modal-bike')" class="text-zinc-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-semibold text-zinc-400">Bike Name</label>
+                    <input type="text" id="bike-name" placeholder="e.g., Canyon Endurace" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="text-xs font-semibold text-zinc-400">Type</label>
+                    <select id="bike-type" class="w-full mt-1 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                        <option value="Road">Road</option>
+                        <option value="MTB">MTB</option>
+                        <option value="Commuter">Commuter</option>
+                    </select>
+                </div>
+            </div>
+            <button onclick="saveNewBike()" class="w-full py-2.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-sm">Save Bike</button>
+        </div>
+    </div>
+
+    <!-- Ride Report Detail Modal -->
+    <div id="modal-report" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div class="glass-card border border-zinc-700 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4 my-auto">
+            <div class="flex items-start justify-between gap-2">
+                <div>
+                    <span id="rep-bike-badge" class="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 mb-1">Road</span>
+                    <h3 id="rep-title" class="text-xl font-bold text-white leading-tight">Ride Title</h3>
+                    <p id="rep-date" class="text-xs text-zinc-400">Date</p>
+                </div>
+                <button onclick="closeModal('modal-report')" class="w-8 h-8 rounded-lg bg-zinc-900 text-zinc-400 hover:text-white flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <!-- Route Map Container -->
+            <div id="rep-map-wrapper" class="rounded-xl overflow-hidden border border-zinc-800 h-52 w-full">
+                <div id="report-map" class="w-full h-full"></div>
+            </div>
+
+            <!-- Stats Row -->
+            <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                <div class="bg-zinc-900/80 rounded-xl p-2.5 border border-zinc-800">
+                    <div class="text-[10px] text-zinc-400">Distance</div>
+                    <div id="rep-dist" class="font-mono text-sm font-bold text-emerald-400">0 km</div>
+                </div>
+                <div class="bg-zinc-900/80 rounded-xl p-2.5 border border-zinc-800">
+                    <div class="text-[10px] text-zinc-400">Time</div>
+                    <div id="rep-time" class="font-mono text-sm font-bold text-white">00:00</div>
+                </div>
+                <div class="bg-zinc-900/80 rounded-xl p-2.5 border border-zinc-800">
+                    <div class="text-[10px] text-zinc-400">Avg Spd</div>
+                    <div id="rep-avg" class="font-mono text-sm font-bold text-cyan-400">0</div>
+                </div>
+                <div class="bg-zinc-900/80 rounded-xl p-2.5 border border-zinc-800">
+                    <div class="text-[10px] text-zinc-400">Max Spd</div>
+                    <div id="rep-max" class="font-mono text-sm font-bold text-white">0</div>
+                </div>
+                <div class="bg-zinc-900/80 rounded-xl p-2.5 border border-zinc-800">
+                    <div class="text-[10px] text-zinc-400">Elev Gain</div>
+                    <div id="rep-elev" class="font-mono text-sm font-bold text-white">0 m</div>
+                </div>
+                <div class="bg-zinc-900/80 rounded-xl p-2.5 border border-zinc-800">
+                    <div class="text-[10px] text-zinc-400">Calories</div>
+                    <div id="rep-cal" class="font-mono text-sm font-bold text-orange-400">0</div>
+                </div>
+            </div>
+
+            <!-- Speed & Elevation Chart -->
+            <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-3">
+                <h4 class="text-xs font-bold text-zinc-300 mb-2">Speed & Elevation Profile</h4>
+                <div class="h-44 w-full relative">
+                    <canvas id="report-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- Notes -->
+            <div class="bg-zinc-900/60 border border-zinc-800 rounded-xl p-3">
+                <h4 class="text-xs font-bold text-zinc-400 mb-1">Ride Notes</h4>
+                <p id="rep-notes" class="text-sm text-zinc-200">No notes recorded.</p>
+            </div>
+
+            <!-- Actions -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800">
+                <button id="btn-rep-delete" class="px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 text-xs font-semibold flex items-center gap-1.5">
+                    <i class="fa-solid fa-trash"></i> Delete Ride
+                </button>
+                <button id="btn-rep-gpx" class="px-4 py-2 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 hover:bg-cyan-500/25 text-xs font-semibold flex items-center gap-1.5">
+                    <i class="fa-solid fa-download"></i> Export GPX
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 1. STATE & STORAGE MANAGEMENT
+        // ============================================================
+        const STORAGE_KEYS = {
+            RIDES: 'velopulse_rides_v1',
+            BIKES: 'velopulse_bikes_v1',
+            GOAL: 'velopulse_weekly_goal_v1',
+            SELECTED_BIKE: 'velopulse_selected_bike_v1'
+        };
+
+        let bikes = [];
+        let rides = [];
+        let weeklyGoal = 100;
+        let selectedBikeId = null;
+
+        // Live Tracking State
+        let liveMap = null;
+        let livePolyline = null;
+        let liveMarker = null;
+        let watchId = null;
+        let demoTimer = null;
+        let durationTimer = null;
+        let hydrationTimer = null;
+
+        let isTracking = false;
+        let isPaused = false;
+        let isDemoMode = false;
+        let rideStartTime = null;
+        let elapsedSeconds = 0;
+        let lastVoiceKm = 0;
+
+        let activeRideData = {
+            coords: [], // {lat, lng, ele, speed, ts}
+            distanceKm: 0,
+            maxSpeed: 0,
+            currentSpeed: 0,
+            elevation: 0,
+            elevationGain: 0,
+            calories: 0
+        };
+
+        // Report modal instances
+        let reportMap = null;
+        let reportChartInstance = null;
+        let weeklyChartInstance = null;
+
+        // Demo Simulation State (Starting near Chennai / Tamil Nadu scenic coast loop)
+        let simLat = 13.0475;
+        let simLng = 80.2824;
+        let simAngle = 0;
+        let simEle = 12;
+
+        // ============================================================
+        // 2. INITIALIZATION & SEED DATA
+        // ============================================================
+        function initApp() {
+            loadData();
+            initLiveMap();
+            populateBikeSelects();
+            renderHistory();
+            renderStats();
+        }
+
+        function loadData() {
+            // Load Bikes
+            const storedBikes = localStorage.getItem(STORAGE_KEYS.BIKES);
+            if (storedBikes) {
+                bikes = JSON.parse(storedBikes);
+            } else {
+                bikes = [
+                    { id: 'b1', name: 'Canyon Aeroad', type: 'Road' },
+                    { id: 'b2', name: 'Trek Marlin 7', type: 'MTB' },
+                    { id: 'b3', name: 'Urban Commuter', type: 'Commuter' }
+                ];
+                localStorage.setItem(STORAGE_KEYS.BIKES, JSON.stringify(bikes));
+            }
+
+            selectedBikeId = localStorage.getItem(STORAGE_KEYS.SELECTED_BIKE) || bikes[0].id;
+            weeklyGoal = parseFloat(localStorage.getItem(STORAGE_KEYS.GOAL)) || 100;
+
+            // Load Rides (Seed with 3 realistic rides if empty)
+            const storedRides = localStorage.getItem(STORAGE_KEYS.RIDES);
+            if (storedRides) {
+                rides = JSON.parse(storedRides);
+            } else {
+                rides = generateSeedRides();
+                localStorage.setItem(STORAGE_KEYS.RIDES, JSON.stringify(rides));
+            }
+        }
+
+        function generateSeedRides() {
+            const now = Date.now();
+            const day = 86400000;
+
+            const makeRoute = (baseLat, baseLng, count, radius) => {
+                const pts = [];
+                for (let i = 0; i < count; i++) {
+                    const angle = (i / count) * Math.PI * 2;
+                    pts.push({
+                        lat: baseLat + Math.sin(angle) * radius + (Math.random() - 0.5) * 0.001,
+                        lng: baseLng + Math.cos(angle) * radius + (Math.random() - 0.5) * 0.001,
+                        ele: Math.round(15 + Math.sin(angle * 3) * 18 + Math.random() * 4),
+                        speed: Number((22 + Math.sin(angle * 2) * 8 + Math.random() * 3).toFixed(1)),
+                        ts: now - (count - i) * 30000
+                    });
+                }
+                return pts;
+            };
+
+            return [
+                {
+                    id: 'r1',
+                    title: 'Coastal Dawn Tempo',
+                    date: new Date(now - day * 1).toISOString(),
+                    bikeId: 'b1',
+                    bikeName: 'Canyon Aeroad',
+                    bikeType: 'Road',
+                    distanceKm: 32.4,
+                    durationSec: 3960,
+                    avgSpeed: 29.5,
+                    maxSpeed: 44.2,
+                    elevationGain: 145,
+                    calories: 890,
+                    notes: 'Smooth tailwind on the return stretch. Felt strong on the rollers.',
+                    coords: makeRoute(13.04, 80.27, 40, 0.025)
+                },
+                {
+                    id: 'r2',
+                    title: 'Forest Trail Loop',
+                    date: new Date(now - day * 3).toISOString(),
+                    bikeId: 'b2',
+                    bikeName: 'Trek Marlin 7',
+                    bikeType: 'MTB',
+                    distanceKm: 18.2,
+                    durationSec: 3420,
+                    avgSpeed: 19.2,
+                    maxSpeed: 33.8,
+                    elevationGain: 310,
+                    calories: 640,
+                    notes: 'Dusty singletrack with fun technical descents.',
+                    coords: makeRoute(11.93, 79.82, 35, 0.015)
+                },
+                {
+                    id: 'r3',
+                    title: 'City Coffee Cruise',
+                    date: new Date(now - day * 5).toISOString(),
+                    bikeId: 'b3',
+                    bikeName: 'Urban Commuter',
+                    bikeType: 'Commuter',
+                    distanceKm: 11.5,
+                    durationSec: 1860,
+                    avgSpeed: 22.3,
+                    maxSpeed: 31.0,
+                    elevationGain: 42,
+                    calories: 320,
+                    notes: 'Easy recovery spin through town before work.',
+                    coords: makeRoute(11.75, 79.32, 25, 0.01)
+                }
+            ];
+        }
+
+        // ============================================================
+        // 3. UI & NAVIGATION HELPERS
+        // ============================================================
+        function switchTab(tab) {
+            ['tracker', 'history', 'stats'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+                
+                // Desktop button styling
+                const dBtn = document.getElementById(`nav-desk-${t}`);
+                if (t === tab) {
+                    dBtn.className = 'tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-emerald-500/15 text-emerald-400';
+                } else {
+                    dBtn.className = 'tab-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-zinc-400 hover:text-zinc-200';
+                }
+
+                // Mobile button styling
+                const mBtn = document.getElementById(`nav-mob-${t}`);
+                mBtn.className = t === tab 
+                    ? 'flex flex-col items-center gap-1 py-1 px-4 rounded-xl text-emerald-400 transition-colors'
+                    : 'flex flex-col items-center gap-1 py-1 px-4 rounded-xl text-zinc-400 transition-colors';
+            });
+
+            if (tab === 'tracker' && liveMap) {
+                setTimeout(() => liveMap.invalidateSize(), 100);
+            } else if (tab === 'stats') {
+                renderStats();
+            } else if (tab === 'history') {
+                renderHistory();
+            }
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'border-emerald-500/40 bg-zinc-900/95 text-emerald-400',
+                error: 'border-rose-500/40 bg-zinc-900/95 text-rose-400',
+                info: 'border-cyan-500/40 bg-zinc-900/95 text-cyan-400'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs font-semibold transition-all duration-300 ${colors[type]}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type]} text-sm"></i><span class="text-zinc-100">${msg}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function formatDuration(sec) {
+            const h = Math.floor(sec / 3600);
+            const m = Math.floor((sec % 3600) / 60);
+            const s = Math.floor(sec % 60);
+            return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+        }
+
+        function populateBikeSelects() {
+            const headerSel = document.getElementById('header-bike-select');
+            const manSel = document.getElementById('man-bike');
+            const optionsHtml = bikes.map(b => `<option value="${b.id}" ${b.id === selectedBikeId ? 'selected' : ''}>${b.name} (${b.type})</option>`).join('');
+            headerSel.innerHTML = optionsHtml;
+            manSel.innerHTML = optionsHtml;
+        }
+
+        function updateSelectedBike(id) {
+            selectedBikeId = id;
+            localStorage.setItem(STORAGE_KEYS.SELECTED_BIKE, id);
+        }
+
+        // ============================================================
+        // 4. LIVE RIDE TRACKER (GPS + DEMO SIM + MAP + VOICE)
+        // ============================================================
+        function initLiveMap() {
+            liveMap = L.map('live-map', { zoomControl: false }).setView([simLat, simLng], 14);
+            // OpenStreetMap tiles (styled dark via CSS filter for reliable loading)
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors',
+                maxZoom: 19
+            }).addTo(liveMap);
+
+            livePolyline = L.polyline([], {
+                color: '#10b981',
+                weight: 5,
+                opacity: 0.9,
+                lineJoin: 'round'
+            }).addTo(liveMap);
+
+            const customIcon = L.divIcon({
+                className: 'gps-pulse',
+                html: `<div class="w-4 h-4 rounded-full bg-emerald-400 border-2 border-zinc-950 shadow-lg"></div>`,
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+            });
+
+            liveMarker = L.marker([simLat, simLng], { icon: customIcon }).addTo(liveMap);
+
+            // Force Leaflet to recalculate container size after layout paints
+            setTimeout(() => {
+                if (liveMap) liveMap.invalidateSize();
+            }, 300);
+        }
+
+        function recenterLiveMap() {
+            if (activeRideData.coords.length > 0) {
+                const last = activeRideData.coords[activeRideData.coords.length - 1];
+                liveMap.setView([last.lat, last.lng], 15);
+            } else {
+                liveMap.setView([simLat, simLng], 14);
+            }
+        }
+
+        function toggleDemoMode(checked) {
+            isDemoMode = checked;
+            if (checked) {
+                showToast('Demo Simulation enabled. Press Start Ride to test!', 'info');
+            }
+        }
+
+        function startRide() {
+            isTracking = true;
+            isPaused = false;
+            elapsedSeconds = 0;
+            lastVoiceKm = 0;
+            activeRideData = {
+                coords: [],
+                distanceKm: 0,
+                maxSpeed: 0,
+                currentSpeed: 0,
+                elevation: 0,
+                elevationGain: 0,
+                calories: 0
+            };
+
+            livePolyline.setLatLngs([]);
+            updateButtonsState('running');
+            setGpsBadge('Tracking', 'bg-emerald-500');
+            speak('Ride started. Have a great ride!');
+
+            // Timer
+            durationTimer = setInterval(() => {
+                if (!isPaused) {
+                    elapsedSeconds++;
+                    document.getElementById('live-time').textContent = formatDuration(elapsedSeconds);
+                }
+            }, 1000);
+
+            // Hydration reminder
+            setupHydrationTimer();
+
+            if (isDemoMode) {
+                startDemoSimulation();
+            } else {
+                startRealGPS();
+            }
+        }
+
+        function pauseRide() {
+            isPaused = true;
+            updateButtonsState('paused');
+            setGpsBadge('Paused', 'bg-amber-500');
+            speak('Ride paused.');
+        }
+
+        function resumeRide() {
+            isPaused = false;
+            updateButtonsState('running');
+            setGpsBadge('Tracking', 'bg-emerald-500');
+            speak('Ride resumed.');
+        }
+
+        function updateButtonsState(state) {
+            document.getElementById('btn-start').classList.toggle('hidden', state !== 'idle');
+            document.getElementById('btn-pause').classList.toggle('hidden', state !== 'running');
+            document.getElementById('btn-resume').classList.toggle('hidden', state !== 'paused');
+            document.getElementById('btn-finish').classList.toggle('hidden', state === 'idle');
+        }
+
+        function setGpsBadge(text, colorClass) {
+            document.getElementById('gps-status-text').textContent = text;
+            document.getElementById('gps-status-dot').className = `w-2.5 h-2.5 rounded-full ${colorClass}`;
+        }
+
+        function startRealGPS() {
+            if (!navigator.geolocation) {
+                showToast('Geolocation not supported. Switching to Demo Mode.', 'error');
+                document.getElementById('toggle-demo').checked = true;
+                isDemoMode = true;
+                startDemoSimulation();
+                return;
+            }
+            watchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                    if (isPaused) return;
+                    const { latitude, longitude, altitude, speed } = pos.coords;
+                    const speedKmh = speed !== null ? speed * 3.6 : 0;
+                    recordPoint(latitude, longitude, altitude || 0, speedKmh);
+                },
+                (err) => {
+                    showToast('GPS blocked/unavailable. Auto-switching to Demo Sim!', 'info');
+                    if (watchId !== null) {
+                        navigator.geolocation.clearWatch(watchId);
+                        watchId = null;
+                    }
+                    document.getElementById('toggle-demo').checked = true;
+                    isDemoMode = true;
+                    startDemoSimulation();
+                },
+                { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+            );
+        }
+
+        function startDemoSimulation() {
+            demoTimer = setInterval(() => {
+                if (isPaused) return;
+                simAngle += 0.08;
+                const latStep = Math.sin(simAngle) * 0.00055 + (Math.random() - 0.5) * 0.0001;
+                const lngStep = Math.cos(simAngle) * 0.00065 + (Math.random() - 0.5) * 0.0001;
+                simLat += latStep;
+                simLng += lngStep;
+                simEle += (Math.random() - 0.45) * 1.5;
+                const speedKmh = Math.max(14, 26 + Math.sin(simAngle * 2.5) * 10 + (Math.random() * 2));
+                recordPoint(simLat, simLng, Math.round(simEle), speedKmh);
+            }, 1500);
+        }
+
+        function recordPoint(lat, lng, ele, speedKmh) {
+            const coords = activeRideData.coords;
+            if (coords.length > 0) {
+                const prev = coords[coords.length - 1];
+                const d = haversineKm(prev.lat, prev.lng, lat, lng);
+                activeRideData.distanceKm += d;
+                if (ele > prev.ele) {
+                    activeRideData.elevationGain += (ele - prev.ele);
+                }
+                // Estimate speed from distance if GPS speed is null
+                if (!speedKmh && d > 0) {
+                    const dtHours = (Date.now() - prev.ts) / 3600000;
+                    if (dtHours > 0) speedKmh = d / dtHours;
+                }
+            }
+
+            activeRideData.currentSpeed = speedKmh;
+            if (speedKmh > activeRideData.maxSpeed) activeRideData.maxSpeed = speedKmh;
+            activeRideData.elevation = ele;
+            // Rough cycling calorie estimate (~32 kcal per km)
+            activeRideData.calories = Math.round(activeRideData.distanceKm * 32);
+
+            coords.push({ lat, lng, ele: Math.round(ele), speed: Number(speedKmh.toFixed(1)), ts: Date.now() });
+
+            // Update Map
+            livePolyline.addLatLng([lat, lng]);
+            liveMarker.setLatLng([lat, lng]);
+            liveMap.panTo([lat, lng], { animate: true, duration: 0.5 });
+
+            // Update Telemetry UI
+            document.getElementById('live-speed').textContent = speedKmh.toFixed(1);
+            document.getElementById('live-distance').textContent = activeRideData.distanceKm.toFixed(2);
+            const avg = elapsedSeconds > 0 ? activeRideData.distanceKm / (elapsedSeconds / 3600) : 0;
+            document.getElementById('live-avg-speed').textContent = avg.toFixed(1);
+            document.getElementById('live-max-speed').textContent = activeRideData.maxSpeed.toFixed(1);
+            document.getElementById('live-elevation').textContent = Math.round(ele);
+            document.getElementById('live-calories').textContent = activeRideData.calories;
+
+            // Voice milestone every 1 km
+            if (Math.floor(activeRideData.distanceKm) > lastVoiceKm) {
+                lastVoiceKm = Math.floor(activeRideData.distanceKm);
+                speak(`${lastVoiceKm} kilometer completed. Average speed ${avg.toFixed(1)} kilometers per hour.`);
+            }
+        }
+
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function speak(text) {
+            if (!document.getElementById('toggle-voice').checked) return;
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(text);
+                utter.rate = 1.0;
+                window.speechSynthesis.speak(utter);
+            }
+        }
+
+        function setupHydrationTimer() {
+            clearInterval(hydrationTimer);
+            const mins = parseInt(document.getElementById('hydration-interval').value, 10);
+            if (!mins) return;
+            hydrationTimer = setInterval(() => {
+                if (isTracking && !isPaused) {
+                    showToast('Hydration Reminder: Take a sip of water!', 'info');
+                    speak('Time to hydrate. Take a sip of water.');
+                }
+            }, mins * 60000);
+        }
+
+        function stopAllTimers() {
+            clearInterval(durationTimer);
+            clearInterval(demoTimer);
+            clearInterval(hydrationTimer);
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+            isTracking = false;
+            isPaused = false;
+        }
+
+        function openFinishRideModal() {
+            isPaused = true;
+            document.getElementById('finish-title').value = `Ride on ${new Date().toLocaleDateString()}`;
+            document.getElementById('modal-finish').classList.remove('hidden');
+        }
+
+        function discardCurrentRide() {
+            stopAllTimers();
+            closeModal('modal-finish');
+            resetTrackerUI();
+            showToast('Ride discarded.', 'info');
+        }
+
+        function saveCurrentRide() {
+            stopAllTimers();
+            const bike = bikes.find(b => b.id === selectedBikeId) || bikes[0];
+            const avgSpeed = elapsedSeconds > 0 ? activeRideData.distanceKm / (elapsedSeconds / 3600) : 0;
+
+            const newRide = {
+                id: 'r_' + Date.now(),
+                title: document.getElementById('finish-title').value.trim() || 'Untitled Ride',
+                date: new Date().toISOString(),
+                bikeId: bike.id,
+                bikeName: bike.name,
+                bikeType: bike.type,
+                distanceKm: Number(activeRideData.distanceKm.toFixed(2)),
+                durationSec: elapsedSeconds,
+                avgSpeed: Number(avgSpeed.toFixed(1)),
+                maxSpeed: Number(activeRideData.maxSpeed.toFixed(1)),
+                elevationGain: Math.round(activeRideData.elevationGain),
+                calories: activeRideData.calories,
+                notes: document.getElementById('finish-notes').value.trim(),
+                coords: activeRideData.coords
+            };
+
+            rides.unshift(newRide);
+            localStorage.setItem(STORAGE_KEYS.RIDES, JSON.stringify(rides));
+
+            closeModal('modal-finish');
+            resetTrackerUI();
+            showToast('Ride saved to Logbook!', 'success');
+            renderHistory();
+            renderStats();
+            switchTab('history');
+        }
+
+        function resetTrackerUI() {
+            updateButtonsState('idle');
+            setGpsBadge('Ready', 'bg-zinc-500');
+            document.getElementById('live-speed').textContent = '0.0';
+            document.getElementById('live-distance').textContent = '0.00';
+            document.getElementById('live-time').textContent = '00:00:00';
+            document.getElementById('live-avg-speed').textContent = '0.0';
+            document.getElementById('live-max-speed').textContent = '0.0';
+            document.getElementById('live-elevation').textContent = '0';
+            document.getElementById('live-calories').textContent = '0';
+            livePolyline.setLatLngs([]);
+        }
+
+        // ============================================================
+        // 5. HISTORY / LOGBOOK & REPORT MODAL + GPX EXPORT
+        // ============================================================
+        function renderHistory() {
+            const list = document.getElementById('history-list');
+            const query = document.getElementById('history-search').value.toLowerCase();
+            const typeFilter = document.getElementById('history-filter-type').value;
+
+            const filtered = rides.filter(r => {
+                const matchText = r.title.toLowerCase().includes(query) || (r.notes || '').toLowerCase().includes(query);
+                const matchType = typeFilter === 'ALL' || r.bikeType === typeFilter;
+                return matchText && matchType;
+            });
+
+            if (filtered.length === 0) {
+                list.innerHTML = `<div class="col-span-full text-center py-12 glass-card rounded-2xl text-zinc-400 text-sm">No rides found. Start tracking or log a manual ride!</div>`;
+                return;
+            }
+
+            list.innerHTML = filtered.map(r => {
+                const d = new Date(r.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+                const badgeColor = r.bikeType === 'Road' ? 'text-emerald-400 bg-emerald-500/15' : r.bikeType === 'MTB' ? 'text-amber-400 bg-amber-500/15' : 'text-cyan-400 bg-cyan-500/15';
+                return `
+                    <div onclick="openRideReport('${r.id}')" class="glass-card rounded-2xl p-4 cursor-pointer hover:border-emerald-500/40 transition-all group">
+                        <div class="flex items-start justify-between gap-2 mb-2">
+                            <div>
+                                <h3 class="font-bold text-white group-hover:text-emerald-400 transition-colors">${r.title}</h3>
+                                <p class="text-xs text-zinc-400">${d} • ${r.bikeName}</p>
+                            </div>
+                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${badgeColor}">${r.bikeType}</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800/80 text-xs">
+                            <div>
+                                <span class="text-zinc-500 block text-[10px]">Distance</span>
+                                <span class="font-mono font-bold text-white">${r.distanceKm.toFixed(1)} km</span>
+                            </div>
+                            <div>
+                                <span class="text-zinc-500 block text-[10px]">Avg Speed</span>
+                                <span class="font-mono font-bold text-cyan-400">${r.avgSpeed.toFixed(1)} km/h</span>
+                            </div>
+                            <div>
+                                <span class="text-zinc-500 block text-[10px]">Time</span>
+                                <span class="font-mono font-bold text-zinc-200">${formatDuration(r.durationSec)}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openRideReport(id) {
+            const ride = rides.find(r => r.id === id);
+            if (!ride) return;
+
+            document.getElementById('rep-title').textContent = ride.title;
+            document.getElementById('rep-date').textContent = `${new Date(ride.date).toLocaleString()} • ${ride.bikeName}`;
+            document.getElementById('rep-bike-badge').textContent = ride.bikeType;
+            document.getElementById('rep-dist').textContent = `${ride.distanceKm.toFixed(2)} km`;
+            document.getElementById('rep-time').textContent = formatDuration(ride.durationSec);
+            document.getElementById('rep-avg').textContent = `${ride.avgSpeed} km/h`;
+            document.getElementById('rep-max').textContent = `${ride.maxSpeed} km/h`;
+            document.getElementById('rep-elev').textContent = `${ride.elevationGain || 0} m`;
+            document.getElementById('rep-cal').textContent = `${ride.calories}`;
+            document.getElementById('rep-notes').textContent = ride.notes || 'No notes recorded.';
+
+            document.getElementById('btn-rep-delete').onclick = () => deleteRide(ride.id);
+            document.getElementById('btn-rep-gpx').onclick = () => exportRideGPX(ride);
+
+            document.getElementById('modal-report').classList.remove('hidden');
+
+            // Render Map
+            setTimeout(() => {
+                if (reportMap) {
+                    reportMap.remove();
+                    reportMap = null;
+                }
+                const wrapper = document.getElementById('rep-map-wrapper');
+                if (ride.coords && ride.coords.length > 1) {
+                    wrapper.classList.remove('hidden');
+                    reportMap = L.map('report-map', { zoomControl: false });
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        maxZoom: 19
+                    }).addTo(reportMap);
+                    const latlngs = ride.coords.map(c => [c.lat, c.lng]);
+                    const poly = L.polyline(latlngs, { color: '#06b6d4', weight: 4 }).addTo(reportMap);
+                    reportMap.fitBounds(poly.getBounds(), { padding: [20, 20] });
+                    setTimeout(() => {
+                        if (reportMap) reportMap.invalidateSize();
+                    }, 200);
+                } else {
+                    wrapper.classList.add('hidden');
+                }
+            }, 150);
+
+            // Render Chart
+            if (reportChartInstance) reportChartInstance.destroy();
+            const ctx = document.getElementById('report-chart').getContext('2d');
+            const labels = (ride.coords && ride.coords.length > 0) ? ride.coords.map((_, i) => i + 1) : ['Start', 'Mid', 'End'];
+            const speeds = (ride.coords && ride.coords.length > 0) ? ride.coords.map(c => c.speed) : [ride.avgSpeed, ride.maxSpeed, ride.avgSpeed];
+            const eles = (ride.coords && ride.coords.length > 0) ? ride.coords.map(c => c.ele) : [10, 20, 12];
+
+            reportChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Speed (km/h)',
+                            data: speeds,
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            borderWidth: 2,
+                            tension: 0.35,
+                            fill: true,
+                            pointRadius: 0,
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Elevation (m)',
+                            data: eles,
+                            borderColor: '#06b6d4',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            tension: 0.35,
+                            pointRadius: 0,
+                            yAxisID: 'y1'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: '#a1a1aa', font: { size: 10 } } } },
+                    scales: {
+                        x: { display: false },
+                        y: { ticks: { color: '#10b981', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                        y1: { position: 'right', ticks: { color: '#06b6d4', font: { size: 10 } }, grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        function deleteRide(id) {
+            rides = rides.filter(r => r.id !== id);
+            localStorage.setItem(STORAGE_KEYS.RIDES, JSON.stringify(rides));
+            closeModal('modal-report');
+            renderHistory();
+            renderStats();
+            showToast('Ride deleted.', 'info');
+        }
+
+        function exportRideGPX(ride) {
+            if (!ride.coords || ride.coords.length === 0) {
+                showToast('No GPS coordinates available to export for this manual ride.', 'error');
+                return;
+            }
+            const trkpts = ride.coords.map(c =>
+                `      <trkpt lat="${c.lat}" lon="${c.lng}"><ele>${c.ele || 0}</ele><time>${new Date(c.ts).toISOString()}</time></trkpt>`
+            ).join('\n');
+
+            const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="VeloPulse">
+  <trk>
+    <name>${ride.title}</name>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>`;
+
+            const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${ride.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.gpx`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('GPX file exported!', 'success');
+        }
+
+        // Manual Ride Modal
+        function openManualRideModal() {
+            populateBikeSelects();
+            document.getElementById('modal-manual').classList.remove('hidden');
+        }
+
+        function saveManualRide() {
+            const title = document.getElementById('man-title').value.trim() || 'Manual Ride';
+            const dist = parseFloat(document.getElementById('man-dist').value);
+            const durMins = parseFloat(document.getElementById('man-dur').value);
+            if (!dist || !durMins) {
+                showToast('Please enter valid distance and duration.', 'error');
+                return;
+            }
+            const bikeId = document.getElementById('man-bike').value;
+            const bike = bikes.find(b => b.id === bikeId) || bikes[0];
+            const durSec = Math.round(durMins * 60);
+            const avgSpeed = dist / (durMins / 60);
+
+            rides.unshift({
+                id: 'r_' + Date.now(),
+                title,
+                date: new Date().toISOString(),
+                bikeId: bike.id,
+                bikeName: bike.name,
+                bikeType: bike.type,
+                distanceKm: Number(dist.toFixed(2)),
+                durationSec: durSec,
+                avgSpeed: Number(avgSpeed.toFixed(1)),
+                maxSpeed: Number((avgSpeed * 1.25).toFixed(1)),
+                elevationGain: 0,
+                calories: Math.round(dist * 32),
+                notes: document.getElementById('man-notes').value.trim(),
+                coords: []
+            });
+            localStorage.setItem(STORAGE_KEYS.RIDES, JSON.stringify(rides));
+            closeModal('modal-manual');
+            renderHistory();
+            renderStats();
+            showToast('Manual ride logged!', 'success');
+        }
+
+        // ============================================================
+        // 6. STATS, GOALS & GARAGE
+        // ============================================================
+        function renderStats() {
+            const totalDist = rides.reduce((sum, r) => sum + r.distanceKm, 0);
+            const totalSec = rides.reduce((sum, r) => sum + r.durationSec, 0);
+            const totalCal = rides.reduce((sum, r) => sum + r.calories, 0);
+
+            document.getElementById('stat-total-dist').textContent = totalDist.toFixed(1);
+            const h = Math.floor(totalSec / 3600);
+            const m = Math.floor((totalSec % 3600) / 60);
+            document.getElementById('stat-total-time').textContent = `${h}h ${m}m`;
+            document.getElementById('stat-total-rides').textContent = rides.length;
+            document.getElementById('stat-total-cal').textContent = totalCal.toLocaleString();
+
+            // Personal Records
+            const longest = rides.reduce((max, r) => Math.max(max, r.distanceKm), 0);
+            const fastestAvg = rides.reduce((max, r) => Math.max(max, r.avgSpeed), 0);
+            const topMax = rides.reduce((max, r) => Math.max(max, r.maxSpeed), 0);
+            document.getElementById('pr-longest').textContent = `${longest.toFixed(1)} km`;
+            document.getElementById('pr-avg-speed').textContent = `${fastestAvg.toFixed(1)} km/h`;
+            document.getElementById('pr-max-speed').textContent = `${topMax.toFixed(1)} km/h`;
+
+            // Last 7 days calculation for Goal & Chart
+            const days = [];
+            const dayTotals = [];
+            let weekSum = 0;
+
+            for (let i = 6; i >= 0; i--) {
+                const d = new Date();
+                d.setDate(d.getDate() - i);
+                const key = d.toISOString().split('T')[0];
+                days.push(d.toLocaleDateString(undefined, { weekday: 'short' }));
+                const sumForDay = rides
+                    .filter(r => r.date.startsWith(key))
+                    .reduce((s, r) => s + r.distanceKm, 0);
+                dayTotals.push(Number(sumForDay.toFixed(1)));
+                weekSum += sumForDay;
+            }
+
+            // Update Goal Progress Bar
+            document.getElementById('goal-current').textContent = weekSum.toFixed(1);
+            document.getElementById('goal-target-display').textContent = weeklyGoal;
+            const pct = Math.min(100, (weekSum / weeklyGoal) * 100);
+            document.getElementById('goal-progress-bar').style.width = `${pct}%`;
+            document.getElementById('goal-status-msg').textContent = pct >= 100
+                ? 'Weekly goal smashed! Awesome work.'
+                : `${(weeklyGoal - weekSum).toFixed(1)} km remaining to hit your target.`;
+
+            // Render Weekly Bar Chart
+            if (weeklyChartInstance) weeklyChartInstance.destroy();
+            const ctx = document.getElementById('weekly-chart').getContext('2d');
+            weeklyChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: days,
+                    datasets: [{
+                        label: 'Distance (km)',
+                        data: dayTotals,
+                        backgroundColor: 'rgba(16, 185, 129, 0.8)',
+                        borderRadius: 6,
+                        hoverBackgroundColor: '#06b6d4'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#a1a1aa' }, grid: { display: false } },
+                        y: { ticks: { color: '#a1a1aa' }, grid: { color: 'rgba(255,255,255,0.06)' } }
+                    }
+                }
+            });
+
+            renderGarage();
+        }
+
+        function editWeeklyGoal() {
+            const val = prompt('Enter new weekly distance goal (km):', weeklyGoal);
+            const parsed = parseFloat(val);
+            if (!isNaN(parsed) && parsed > 0) {
+                weeklyGoal = parsed;
+                localStorage.setItem(STORAGE_KEYS.GOAL, String(weeklyGoal));
+                renderStats();
+                showToast(`Weekly goal updated to ${weeklyGoal} km!`, 'success');
+            }
+        }
+
+        function renderGarage() {
+            const list = document.getElementById('garage-list');
+            list.innerHTML = bikes.map(b => {
+                const km = rides.filter(r => r.bikeId === b.id).reduce((s, r) => s + r.distanceKm, 0);
+                return `
+                    <div class="glass-card rounded-2xl p-4 flex items-center justify-between">
+                        <div>
+                            <div class="text-xs text-cyan-400 font-semibold">${b.type}</div>
+                            <div class="font-bold text-white">${b.name}</div>
+                            <div class="font-mono text-sm text-zinc-300 mt-1">${km.toFixed(1)} <span class="text-xs text-zinc-500">km total</span></div>
+                        </div>
+                        <div class="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-emerald-400">
+                            <i class="fa-solid fa-bicycle"></i>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openAddBikeModal() {
+            document.getElementById('modal-bike').classList.remove('hidden');
+        }
+
+        function saveNewBike() {
+            const name = document.getElementById('bike-name').value.trim();
+            const type = document.getElementById('bike-type').value;
+            if (!name) return;
+            bikes.push({ id: 'b_' + Date.now(), name, type });
+            localStorage.setItem(STORAGE_KEYS.BIKES, JSON.stringify(bikes));
+            populateBikeSelects();
+            renderGarage();
+            closeModal('modal-bike');
+            document.getElementById('bike-name').value = '';
+            showToast(`${name} added to your garage!`, 'success');
+        }
+
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
