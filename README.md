@@ -1,6 +1,6 @@
-# N Cycling Tacker
+# Workout-Tracker
 
-N Cycling Tacker is a browser-based workout tracker for cycling and running. Tap the app name at the top to switch sports. Each sport has its own workout history, target pace, and daily distance goal.
+Workout-Tracker is a browser-based workout tracker for cycling and running. Tap the app name at the top to switch sports. Each sport has its own workout history, target pace, and daily distance goal.
 
 ## Features
 
@@ -16,7 +16,7 @@ N Cycling Tacker is a browser-based workout tracker for cycling and running. Tap
 
 ## Try it
 
-[Open N Cycling Tacker](https://niranjanportfoli.github.io/cycling-tracker/)
+[Open Workout-Tracker](https://niranjanportfoli.github.io/cycling-tracker/)
 
 Allow location access when prompted to track a GPS workout. Bluetooth heart-rate support depends on your browser and whether your device provides the standard Bluetooth LE Heart Rate service.
 
