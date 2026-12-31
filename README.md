@@ -1,35 +1,29 @@
 # N Cycling Tacker
 
-A simple cycling tracker for recording rides, keeping an eye on your pace, and sharing ride recaps.
-
-## Live app
-
-[Open N Cycling Tacker](https://niranjanportfoli.github.io/cycling-tracker/)
+N Cycling Tacker is a browser-based workout tracker for cycling and running. Tap the app name at the top to switch sports. Each sport has its own workout history, target pace, and daily distance goal.
 
 ## Features
 
-- Track rides with GPS, including distance, duration, and speed
-- Set a target pace in km/h and see live pace feedback
-- Record interval rides with work and recovery periods
-- Track estimated calories burned
-- Review rides and statistics by week, month, year, or all time
-- Compare workouts
-- Share a ride recap or a GPS route card
-- Create and download a short animated ride video
-- Export and restore ride backups
+- Track GPS distance, duration, speed, pace, and route
+- Pause and resume workouts or use interval sessions
+- Set a target pace in min/km
+- Estimate calories using your saved body weight
+- Connect compatible Bluetooth LE heart-rate monitors for live BPM and saved average and maximum heart rate
+- Review workouts by week, month, year, or all time, and compare sessions
+- Share portrait workout recaps, GPS route images, or animated videos
 - Switch between light and dark themes
+- Download and restore workout backups
 
-## Using the app
+## Try it
 
-1. Open the live app in your browser.
-2. Allow location access when starting a GPS ride.
-3. Finish the ride to save it and open the sharing options.
-4. Choose **Ride recap** or **Real time route**. Real time route needs a saved GPS track and an internet connection.
+[Open N Cycling Tacker](https://niranjanportfoli.github.io/cycling-tracker/)
 
-Ride data is saved in your browser on your device. Use **Backup & restore** to download a backup before clearing browser data or changing devices.
+Allow location access when prompted to track a GPS workout. Bluetooth heart-rate support depends on your browser and whether your device provides the standard Bluetooth LE Heart Rate service.
 
-Calories are estimates based on body weight, ride time, and speed. Video format depends on browser support.
+## Run locally
 
-## Map credits
+Open `index.html` in a modern browser. GPS and Bluetooth features require a secure context such as HTTPS or localhost.
 
-Route cards use map tiles from [OpenStreetMap](https://www.openstreetmap.org/) and display contributor attribution.
+## Data and backups
+
+Workout history is saved in this browser on this device. Use **Download backup** to save a JSON copy, or **Choose backup to restore** to import one. The Gmail helper downloads the backup and opens a Gmail draft; attach the downloaded file to send it.
