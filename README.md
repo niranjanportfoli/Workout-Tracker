@@ -16,7 +16,7 @@ Workout-Tracker is a browser-based workout tracker for cycling and running. Tap 
 
 ## Try it
 
-[Open Workout-Tracker](https://niranjanportfoli.github.io/cycling-tracker/)
+[Open Workout-Tracker](https://niranjanportfoli.github.io/Workout-Tracker/)
 
 Allow location access when prompted to track a GPS workout. Bluetooth heart-rate support depends on your browser and whether your device provides the standard Bluetooth LE Heart Rate service.
 
