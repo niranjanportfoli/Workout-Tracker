@@ -341,7 +341,7 @@
       <div class="backup-row"><input id="driveClientId" type="text" placeholder="Google OAuth Web Client ID" aria-label="Google OAuth Web Client ID"><button class="button" id="connectDrive" type="button">Connect my Google Drive</button><button class="button secondary" id="restoreDrive" type="button" hidden>Restore from Drive</button><button class="button secondary" id="disconnectDrive" type="button" hidden>Pause Drive sync</button></div>
       <p class="muted-note"><span id="driveSyncStatus">One app Client ID is needed. Each user signs in and authorizes their own Google Drive.</span> The app uses Drive access for its own backup file. <a href="https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid" target="_blank" rel="noopener">Client ID setup guide</a> · <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud credentials</a>.</p>
     </section>
-    <footer class="footer" id="appFooter">N Cycling Tacker · Activity data is saved in this browser on this device.</footer>
+    <footer class="footer" id="appFooter">N Cycling Tacker · Activity data is saved in this browser on this device & Create by Niranjan Raja.</footer>
   </main>
 
   <dialog id="rideDialog">
@@ -681,7 +681,7 @@
         $('intervalTitle').textContent = `${sportName()} intervals`;
         $('workLabel').textContent = `${running ? 'Run' : 'Ride'} interval (min)`;
         $('roundsLabel').textContent = `${running ? 'Run' : 'Ride'} intervals`;
-        $('appFooter').textContent = `${title} · Activity data is saved in this browser on this device.`;
+        $('appFooter').textContent = `${title} · Activity data is saved in this browser on this device & Create by Niranjan Raja.`;
         $('avatar').textContent = running ? 'NR' : 'NC';
       }
       function render() {
